@@ -24,6 +24,7 @@ function rgbOf(hex: string) {
 export default function App() {
   const [ready, setReady] = useState(false)
   const [booted, setBooted] = useState(false)
+  const [bake, setBake] = useState(0)
 
   const [cwIndex, setCwIndex] = useState(0)
   const [explode, setExplode] = useState(0)
@@ -66,6 +67,12 @@ export default function App() {
 
   const onReady = useCallback(() => setReady(true), [])
   const onDone = useCallback(() => setBooted(true), [])
+  // Throttle to whole percent — the bake yields far more often than the DOM
+  // needs to hear about it.
+  const onBakeProgress = useCallback(
+    (v: number) => setBake((prev) => (Math.abs(v - prev) > 0.01 || v === 1 ? v : prev)),
+    [],
+  )
 
   const showHotspots = useMemo(() => section === 'anatomy', [section])
 
@@ -80,6 +87,7 @@ export default function App() {
         showHotspots={showHotspots}
         booted={booted}
         onReady={onReady}
+        onBakeProgress={onBakeProgress}
       />
 
       <Nav shifted={navShift} section={section} />
@@ -98,7 +106,7 @@ export default function App() {
 
       <Cursor />
 
-      {!booted && <Preloader ready={ready} onDone={onDone} />}
+      {!booted && <Preloader ready={ready && bake >= 1} progress={bake} onDone={onDone} />}
     </>
   )
 }

@@ -11,10 +11,12 @@ import {
   buildOutsole,
   buildPlate,
   buildPullTab,
+  buildStitching,
   buildToeCap,
   buildTongue,
   buildUpper,
 } from './sneaker/build'
+import { bakeAO, patchAO, seedAO } from './sneaker/ao'
 import { makeGradientMaterial, textures } from './sneaker/materials'
 import type { Colorway } from '../data/colorways'
 
@@ -44,6 +46,7 @@ function makeParts() {
     heelClip: buildHeelClip(),
     toeCap: buildToeCap(),
     laces: buildLaces(),
+    stitching: buildStitching(),
     footbed: buildFootbed(),
     pullTab: buildPullTab(),
   }
@@ -166,17 +169,49 @@ function makeMaterials() {
     clearcoat: 0.4,
   })
 
-  return { upper, collar, tongue, midsole, plate, outsole, overlay, bars, lace, footbed, tab }
+  const thread = new THREE.MeshStandardMaterial({
+    color: '#7d8496',
+    roughness: 0.86,
+    metalness: 0,
+  })
+
+  const all = {
+    upper,
+    collar,
+    tongue,
+    midsole,
+    plate,
+    outsole,
+    overlay,
+    bars,
+    lace,
+    footbed,
+    tab,
+    thread,
+  }
+  Object.values(all).forEach(patchAO)
+  return all
 }
 
 export interface SneakerProps {
   colorway: Colorway
   explode: number
+  onBakeProgress?: (value: number) => void
 }
 
-export function Sneaker({ colorway, explode }: SneakerProps) {
-  const parts = (partsCache ??= makeParts())
+export function Sneaker({ colorway, explode, onBakeProgress }: SneakerProps) {
+  const parts = (partsCache ??= (() => {
+    const p = makeParts()
+    seedAO(p)
+    return p
+  })())
   const mats = (matsCache ??= makeMaterials())
+
+  /* Occlusion is baked across frames so the preloader can report real progress
+     instead of a fake timer, and so a 60k-vertex bake never locks the tab. */
+  const bake = useRef<Generator<number, void, unknown> | null>(null)
+  const baked = useRef(false)
+  if (!baked.current && !bake.current) bake.current = bakeAO(parts)
 
   const soleRef = useRef<THREE.Group>(null!)
   const foamRef = useRef<THREE.Group>(null!)
@@ -249,6 +284,22 @@ export function Sneaker({ colorway, explode }: SneakerProps) {
   }, [])
 
   useFrame((_state, dt) => {
+    if (bake.current) {
+      // Spend a fixed slice of the frame, however many chunks that buys. Keeps
+      // the preloader animating at the same rate on any hardware.
+      const t0 = performance.now()
+      let step = bake.current.next()
+      while (!step.done && performance.now() - t0 < 9) step = bake.current.next()
+
+      if (step.done) {
+        bake.current = null
+        baked.current = true
+        onBakeProgress?.(1)
+      } else {
+        onBakeProgress?.(step.value as number)
+      }
+    }
+
     const k = 1 - Math.exp(-7 * Math.min(dt, 0.1))
     const g = goal.current
 
@@ -282,29 +333,32 @@ export function Sneaker({ colorway, explode }: SneakerProps) {
 
   return (
     // Origin sits at the middle of the shoe so every rotation feels centred.
+    // Everything casts and receives: the laces have to shadow the tongue and
+    // the bars have to shadow the upper, or they sit on it like stickers.
     <group position={[0, -0.18, 0]}>
       <group ref={soleRef}>
-        <mesh geometry={parts.outsole} material={mats.outsole} />
+        <mesh geometry={parts.outsole} material={mats.outsole} castShadow receiveShadow />
       </group>
 
       <group ref={foamRef}>
-        <mesh geometry={parts.midsole} material={mats.midsole} />
-        <mesh geometry={parts.plate} material={mats.plate} />
+        <mesh geometry={parts.midsole} material={mats.midsole} castShadow receiveShadow />
+        <mesh geometry={parts.plate} material={mats.plate} castShadow receiveShadow />
       </group>
 
       <group ref={bodyRef}>
-        <mesh geometry={parts.upper} material={mats.upper} />
-        <mesh geometry={parts.footbed} material={mats.footbed} />
-        <mesh geometry={parts.collar} material={mats.collar} />
-        <mesh geometry={parts.bars} material={mats.bars} />
-        <mesh geometry={parts.heelClip} material={mats.overlay} />
-        <mesh geometry={parts.toeCap} material={mats.overlay} />
-        <mesh geometry={parts.pullTab} material={mats.tab} />
+        <mesh geometry={parts.upper} material={mats.upper} castShadow receiveShadow />
+        <mesh geometry={parts.footbed} material={mats.footbed} receiveShadow />
+        <mesh geometry={parts.collar} material={mats.collar} castShadow receiveShadow />
+        <mesh geometry={parts.bars} material={mats.bars} castShadow receiveShadow />
+        <mesh geometry={parts.heelClip} material={mats.overlay} castShadow receiveShadow />
+        <mesh geometry={parts.toeCap} material={mats.overlay} castShadow receiveShadow />
+        <mesh geometry={parts.stitching} material={mats.thread} castShadow />
+        <mesh geometry={parts.pullTab} material={mats.tab} castShadow receiveShadow />
       </group>
 
       <group ref={laceRef}>
-        <mesh geometry={parts.tongue} material={mats.tongue} />
-        <mesh geometry={parts.laces} material={mats.lace} />
+        <mesh geometry={parts.tongue} material={mats.tongue} castShadow receiveShadow />
+        <mesh geometry={parts.laces} material={mats.lace} castShadow receiveShadow />
       </group>
     </group>
   )

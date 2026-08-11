@@ -8,7 +8,7 @@ export function Anatomy({ active, progress }: { active: number; progress: number
         <div className="anatomy__head">
           <Eyebrow index="03">ANATOMY</Eyebrow>
           <h2 className="h-display h-display--sm" data-reveal>
-            <Split text={'Twelve parts.\nOne system.'} />
+            <Split text={'Thirteen parts.\nOne system.'} />
           </h2>
         </div>
 

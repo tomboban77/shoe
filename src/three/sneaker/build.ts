@@ -18,6 +18,7 @@ import {
   upperWidthK,
   type Vec3,
 } from './profile'
+import { upperWrinkle } from './noise'
 
 /* ------------------------------------------------------------------ *
  * shared helpers
@@ -67,9 +68,9 @@ export function buildShell(
   su: number,
   sv: number,
   map: SurfaceMap,
-  opts: { trim?: boolean; flip?: boolean; uvScale?: [number, number] } = {},
+  opts: { trim?: boolean; flip?: boolean; uvScale?: [number, number]; wrinkle?: boolean } = {},
 ): THREE.BufferGeometry {
-  const { trim = false, flip = false, uvScale = [1, 1] } = opts
+  const { trim = false, flip = false, uvScale = [1, 1], wrinkle = false } = opts
   const cols = sv + 1
   const count = (su + 1) * cols
 
@@ -93,7 +94,7 @@ export function buildShell(
         }
       }
 
-      const pt = upperPoint(m.p, theta, m.off)
+      const pt = upperPoint(m.p, theta, m.off + (wrinkle ? upperWrinkle(m.p, theta) : 0))
       const k = (i * cols + j) * 3
       positions[k] = pt.x
       positions[k + 1] = pt.y
@@ -135,7 +136,7 @@ export function buildUpper(): THREE.BufferGeometry {
     176,
     108,
     (u, v) => ({ p: easeEnds(u), theta: v * Math.PI, off: 0 }),
-    { trim: true, uvScale: [2.6, 2.3] },
+    { trim: true, uvScale: [2.6, 2.3], wrinkle: true },
   )
   const inner = buildShell(
     120,
@@ -678,6 +679,78 @@ export function buildLaces(): THREE.BufferGeometry {
         flatten: 0.3,
         up: UP,
       }),
+    )
+  }
+
+  return mergeGeometries(parts, false)!
+}
+
+/**
+ * Running stitch, laid as individual angled threads rather than a dashed line.
+ *
+ * Nothing says "moulded in one piece" like a shoe with no thread on it. Each
+ * stitch is a two-point tube tilted off the seam direction, which is how a
+ * lockstitch actually sits in fabric.
+ */
+function buildStitchRun(
+  at: (t: number) => { p: number; theta: number },
+  count: number,
+  off: number,
+  length = 0.011,
+  radius = 0.0018,
+): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = []
+
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count
+    const d = 0.4 / count
+    const a = at(Math.max(0, t - d))
+    const b = at(Math.min(1, t + d))
+
+    // Tilt alternates a touch so the run does not look printed.
+    const tilt = i % 2 ? 0.5 : -0.34
+    const scale = length / Math.max(1e-5, Math.hypot(b.p - a.p, (b.theta - a.theta) * 0.11))
+
+    const mid = at(t)
+    const dp = (b.p - a.p) * scale * 0.5
+    const dth = (b.theta - a.theta) * scale * 0.5 + tilt * 0.012
+
+    const s0 = upperPoint(mid.p - dp, mid.theta - dth, off)
+    const s1 = upperPoint(mid.p + dp, mid.theta + dth, off)
+
+    out.push(buildTube([v3(s0), v3(s1)], () => radius, { radial: 6, flatten: 0.75 }))
+  }
+
+  return out
+}
+
+export function buildStitching(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+
+  for (const side of [-1, 1]) {
+    // Parallel to the topline, set in from the collar roll.
+    parts.push(
+      ...buildStitchRun(
+        (t) => {
+          const p = 0.03 + t * (THROAT_END - 0.06)
+          return { p, theta: HALF_PI + side * Math.max(0, openAngle(p) - 0.16) }
+        },
+        44,
+        -0.001,
+      ),
+    )
+
+    // Around the toe bumper.
+    parts.push(
+      ...buildStitchRun(
+        (t) => {
+          const theta = lerp(0.1 * Math.PI, 0.9 * Math.PI, t)
+          return { p: 0.888 + 0.05 * Math.pow(Math.sin(theta), 1.4) - 0.012, theta }
+        },
+        18,
+        0.006,
+        0.009,
+      ),
     )
   }
 

@@ -2,32 +2,40 @@ import { useEffect, useRef, useState } from 'react'
 import { SILHOUETTE } from '../lib/blueprint'
 
 /**
- * Holds the page until the first frame is on the GPU. The counter is eased
- * rather than linear so it never sits at 99 waiting — it paces itself toward
- * whatever is actually loaded and only closes the gap once the stage reports in.
+ * Holds the page until the shoe is actually ready. The number is real: it
+ * tracks the occlusion bake, which is the slow part. It is still eased toward
+ * the target so it reads smoothly rather than lurching between chunk yields.
  */
-export function Preloader({ ready, onDone }: { ready: boolean; onDone: () => void }) {
+export function Preloader({
+  ready,
+  progress,
+  onDone,
+}: {
+  ready: boolean
+  progress: number
+  onDone: () => void
+}) {
   const [pct, setPct] = useState(0)
   const [out, setOut] = useState(false)
   const readyRef = useRef(ready)
+  const progressRef = useRef(progress)
   readyRef.current = ready
+  progressRef.current = progress
 
   useEffect(() => {
     let raf = 0
     let value = 0
-    const started = performance.now()
 
     const tick = () => {
-      const elapsed = performance.now() - started
-      // Creep toward 92 on a curve, then sprint the last stretch once ready.
-      const ceiling = readyRef.current && elapsed > 900 ? 100 : 92
-      value += (ceiling - value) * (readyRef.current ? 0.09 : 0.022)
+      // Chase the real bake, holding just short of 100 until the stage is up.
+      const ceiling = readyRef.current ? 100 : Math.min(97, progressRef.current * 97)
+      value += (ceiling - value) * 0.1
       setPct(Math.min(100, Math.round(value)))
 
       if (value > 99.4) {
         setPct(100)
-        setTimeout(() => setOut(true), 260)
-        setTimeout(onDone, 1320)
+        setTimeout(() => setOut(true), 240)
+        setTimeout(onDone, 1300)
         return
       }
       raf = requestAnimationFrame(tick)
@@ -63,7 +71,9 @@ export function Preloader({ ready, onDone }: { ready: boolean; onDone: () => voi
           <i style={{ transform: `scaleX(${pct / 100})` }} />
         </div>
 
-        <p className="preload__note">Generating AXIOM-9 · 12 components · one parametric last</p>
+        <p className="preload__note">
+          {pct < 99 ? 'Baking occlusion · 13 components' : 'Ready'} · one parametric last
+        </p>
       </div>
       <div className="preload__wipe" />
     </div>

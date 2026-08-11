@@ -25,7 +25,7 @@ export function Manifesto() {
 
         <ul className="manifesto__facts" data-reveal>
           <li>
-            <b data-count="12">0</b>
+            <b data-count="13">0</b>
             <span>components, every one visible</span>
           </li>
           <li>

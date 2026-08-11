@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useRef } from 'react'
+import { Suspense, useLayoutEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ContactShadows, Environment, Html, Lightformer } from '@react-three/drei'
 import * as THREE from 'three'
@@ -156,16 +156,26 @@ function Rig({
   explode,
   hotspot,
   showHotspots,
+  onBakeProgress,
 }: {
   colorway: Colorway
   explode: number
   hotspot: number
   showHotspots: boolean
+  onBakeProgress: (v: number) => void
 }) {
   const rig = useRef<THREE.Group>(null!)
   const tilt = useRef<THREE.Group>(null!)
   const shadow = useRef<THREE.Group>(null!)
+  const sun = useRef<THREE.DirectionalLight>(null!)
+  const sunTarget = useRef<THREE.Object3D>(null!)
   const { viewport } = useThree()
+
+  // A DirectionalLight's target defaults to the world origin, not its parent's.
+  // Without this the key would swing off the shoe the moment a section moved it.
+  useLayoutEffect(() => {
+    sun.current.target = sunTarget.current
+  }, [])
 
   const state = useRef({ x: 0, y: 0, z: 0, rx: 0, ry: -0.62, rz: 0.1, s: 1, px: 0, py: 0 })
 
@@ -213,14 +223,45 @@ function Rig({
     )
 
     shadow.current.position.y = -0.25 - bob * 0.4
+
+    // Shadow frustum values are world units even though the light rides inside
+    // the scaled rig, so they have to track the section's scale by hand — fixed
+    // bounds would clip the shoe on the big poses and waste half the map on the
+    // small ones.
+    const cam = sun.current.shadow.camera
+    const half = 0.78 * s.s
+    if (Math.abs(cam.right - half) > 0.002) {
+      cam.left = -half
+      cam.right = half
+      cam.top = half
+      cam.bottom = -half
+      cam.near = 3.2 * s.s
+      cam.far = 6.6 * s.s
+      cam.updateProjectionMatrix()
+    }
   })
 
   return (
     <group ref={rig}>
       <group ref={tilt}>
-        <Sneaker colorway={colorway} explode={explode} />
+        <Sneaker colorway={colorway} explode={explode} onBakeProgress={onBakeProgress} />
         {showHotspots && <Hotspots active={hotspot} />}
       </group>
+
+      {/* Shadow caster rides inside the rig but outside the tilt: it tracks the
+          shoe's position and scale, but does not spin with it, so the key stays
+          put as the shoe turns. */}
+      <object3D ref={sunTarget} />
+      <directionalLight
+        ref={sun}
+        castShadow
+        position={[2.2, 3.4, 2.6]}
+        intensity={1.5}
+        color="#fff6ef"
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.004}
+      />
 
       <group ref={shadow}>
         <ContactShadows
@@ -250,12 +291,22 @@ export interface StageProps {
   showHotspots: boolean
   booted: boolean
   onReady: () => void
+  onBakeProgress: (v: number) => void
 }
 
-export function Stage({ colorway, explode, hotspot, showHotspots, booted, onReady }: StageProps) {
+export function Stage({
+  colorway,
+  explode,
+  hotspot,
+  showHotspots,
+  booted,
+  onReady,
+  onBakeProgress,
+}: StageProps) {
   return (
     <div className={`stage ${booted ? 'is-on' : ''}`} aria-hidden="true">
       <Canvas
+        shadows="soft"
         dpr={[1, 1.75]}
         gl={{
           antialias: true,
@@ -276,6 +327,7 @@ export function Stage({ colorway, explode, hotspot, showHotspots, booted, onRead
             explode={explode}
             hotspot={hotspot}
             showHotspots={showHotspots}
+            onBakeProgress={onBakeProgress}
           />
 
           {/* Keep the ember strictly a rim. Pushed any harder it stops being a

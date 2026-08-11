@@ -48,6 +48,27 @@ maps. Texture repeats are pinned against the UV scales in `build.ts` so features
 their real size — ~1.8 mm knit loops, ~12 mm lugs. Get that wrong and the knit aliases into
 corduroy stripes at any distance.
 
+### What makes it read as an object rather than a model
+
+Direct light and reflections were never the problem. Four absences were:
+
+- **Baked ambient occlusion** (`ao.ts`) — the big one. Nothing darkened where two parts meet,
+  so every part sat on the one below like a decal. AO is raycast against a BVH of the whole
+  shoe and written to an `aAO` vertex attribute, then routed into indirect diffuse and
+  specular exactly where three's own `aoMap` would go. Screen-space AO would need a post pass
+  this canvas can't run (it is alpha-composited over the page so the shoe can crop a
+  headline); baking is better anyway, since the shoe never deforms.
+- **Self-shadowing.** The laces cast nothing on the tongue, the bars nothing on the upper.
+  The shadow light rides inside the rig so its frustum tracks the section's scale.
+- **Surface imperfection** (`noise.ts`) — a mathematically exact surface is the loudest CG
+  tell there is. Sub-millimetre flex creases across the forefoot, slack between lace
+  stations, and a slow asymmetry field so the two sides never match.
+- **Thread.** A running stitch inside the topline and around the toe bumper, laid as
+  individual tilted stitches. Nothing says "moulded in one piece" like no stitching.
+
+The occlusion bake runs in chunks across frames and drives the preloader, so the percentage
+on screen is a real number rather than a timer.
+
 The midsole uses a patched `MeshPhysicalMaterial` mixing **three** colours by stack height.
 Two stops read as a flat wash; the third is what makes foam look cured rather than painted.
 Colours live on the material, so a colourway change lerps in the shader instead of cutting.
