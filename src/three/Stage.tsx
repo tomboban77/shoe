@@ -3,8 +3,8 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ContactShadows, Environment, Html, Lightformer } from '@react-three/drei'
 import * as THREE from 'three'
 import { Sneaker } from './Sneaker'
-import { ANCHORS } from './sneaker/build'
 import { pointer, target } from './pose'
+import { HOTSPOTS } from '../data/hotspots'
 import type { Colorway } from '../data/colorways'
 
 /* ------------------------------------------------------------------ *
@@ -36,7 +36,7 @@ const DISC_FRAG = /* glsl */ `
 `
 
 function LightDisc({ color }: { color: string }) {
-  const mat = useRef<THREE.ShaderMaterial>(null!)
+  const mesh = useRef<THREE.Mesh>(null!)
   const uniforms = useMemo(
     () => ({
       uColor: { value: new THREE.Color(color) },
@@ -51,19 +51,25 @@ function LightDisc({ color }: { color: string }) {
     const k = 1 - Math.exp(-6 * Math.min(dt, 0.1))
     uniforms.uColor.value.lerp(goal, k)
     const pulse = 0.86 + Math.sin(state.clock.elapsedTime * 0.9) * 0.14
-    uniforms.uOpacity.value = THREE.MathUtils.damp(
+    const next = THREE.MathUtils.damp(
       uniforms.uOpacity.value,
       target.glow * target.fade * pulse,
       5,
       Math.min(dt, 0.1),
     )
+    uniforms.uOpacity.value = next
+    // Drop it out of the graph entirely once dark. A fragment `discard` still
+    // leaves the plane in the scene, and ContactShadows renders the scene with
+    // an override material — which turned an invisible disc into a hard ring
+    // stamped across the section behind it.
+    mesh.current.visible = next > 0.01
   })
 
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.24, 0]} renderOrder={-1}>
+    // Sits below the shadow catcher so it can never be picked up by that pass.
+    <mesh ref={mesh} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.29, 0]} renderOrder={-1}>
       <planeGeometry args={[1.12, 1.12]} />
       <shaderMaterial
-        ref={mat}
         uniforms={uniforms}
         vertexShader={DISC_VERT}
         fragmentShader={DISC_FRAG}
@@ -78,52 +84,6 @@ function LightDisc({ color }: { color: string }) {
 /* ------------------------------------------------------------------ *
  * hotspots
  * ------------------------------------------------------------------ */
-
-export interface Hotspot {
-  id: string
-  label: string
-  note: string
-  at: [number, number, number]
-}
-
-export const HOTSPOTS: Hotspot[] = [
-  {
-    id: 'collar',
-    label: 'Collar',
-    note: 'Memory-foam roll, 26 mm at the malleolus.',
-    at: [ANCHORS.collar.x, ANCHORS.collar.y, ANCHORS.collar.z],
-  },
-  {
-    id: 'lacing',
-    label: 'Lacing',
-    note: 'Five-station cross, floating throat.',
-    at: [ANCHORS.laces.x, ANCHORS.laces.y, ANCHORS.laces.z],
-  },
-  {
-    id: 'bars',
-    label: 'Side bars',
-    note: 'Three bonded bars rake back and carry the midfoot load.',
-    at: [ANCHORS.bars.x, ANCHORS.bars.y, ANCHORS.bars.z],
-  },
-  {
-    id: 'foam',
-    label: 'Foam & plate',
-    note: '34 mm heel, 22 mm forefoot. Carbon edge at 12 mm.',
-    at: [ANCHORS.midsole.x, ANCHORS.midsole.y, ANCHORS.midsole.z],
-  },
-  {
-    id: 'rubber',
-    label: 'Outsole',
-    note: 'Two pods, 2.1 mm chevron lugs. Bare foam at the arch.',
-    at: [ANCHORS.outsole.x, ANCHORS.outsole.y, ANCHORS.outsole.z],
-  },
-  {
-    id: 'toe',
-    label: 'Toe cap',
-    note: 'Fused TPU film, no stitching to abrade.',
-    at: [ANCHORS.toe.x, ANCHORS.toe.y, ANCHORS.toe.z],
-  },
-]
 
 function Hotspots({ active }: { active: number }) {
   return (

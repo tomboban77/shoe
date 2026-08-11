@@ -127,24 +127,31 @@ export function buildShell(
 }
 
 /**
- * Outer + inner skin, welded into one draw call.
- * UV scale is set so one knit loop lands at ~1.8 mm on the real shoe — get this
- * wrong and the texture aliases into corduroy stripes at any distance.
+ * The visible skin. UV scale is set so one knit loop lands at ~1.8 mm on the
+ * real shoe — get this wrong and the texture aliases into corduroy stripes at
+ * any distance.
  */
 export function buildUpper(): THREE.BufferGeometry {
-  const outer = buildShell(
-    176,
-    108,
-    (u, v) => ({ p: easeEnds(u), theta: v * Math.PI, off: 0 }),
-    { trim: true, uvScale: [2.6, 2.3], wrinkle: true },
-  )
-  const inner = buildShell(
-    120,
-    72,
+  return buildShell(124, 76, (u, v) => ({ p: easeEnds(u), theta: v * Math.PI, off: 0 }), {
+    trim: true,
+    uvScale: [2.6, 2.3],
+    wrinkle: true,
+  })
+}
+
+/**
+ * Inner skin, kept a separate part rather than welded to the outer one. It is
+ * only ever seen through the collar, so it gets its own dark material and is
+ * excluded from the occlusion bake — the two together cost less and look more
+ * like the inside of a shoe than a baked shell ever did.
+ */
+export function buildLining(): THREE.BufferGeometry {
+  return buildShell(
+    96,
+    58,
     (u, v) => ({ p: easeEnds(u), theta: v * Math.PI, off: -0.014 }),
     { trim: true, flip: true, uvScale: [2.6, 2.3] },
   )
-  return mergeGeometries([outer, inner], false)!
 }
 
 /* ------------------------------------------------------------------ *
@@ -376,8 +383,8 @@ export const buildOutsole = () =>
         yHi: outsoleTopY,
         widthK: () => 1.03,
         bulge: outsoleBulge,
-        segP: 90,
-        segV: 8,
+        segP: 84,
+        segV: 6,
         p0: 0,
         p1: 0.365,
         taper: 0.2,
@@ -387,8 +394,8 @@ export const buildOutsole = () =>
         yHi: outsoleTopY,
         widthK: () => 1.03,
         bulge: outsoleBulge,
-        segP: 110,
-        segV: 8,
+        segP: 96,
+        segV: 6,
         p0: 0.435,
         p1: 1,
         taper: 0.16,
@@ -403,7 +410,8 @@ export const buildMidsole = () =>
     yHi: midsoleTopY,
     widthK: () => 1.005,
     bulge: midsoleBulge,
-    segV: 24,
+    segP: 130,
+    segV: 16,
     grad: true,
   })
 
@@ -531,7 +539,7 @@ const v3 = (p: Vec3) => new THREE.Vector3(p.x, p.y, p.z)
 
 /** Padded roll around the entire topline, from heel to throat and back. */
 export function buildCollar(): THREE.BufferGeometry {
-  const steps = 128
+  const steps = 104
   const pts: THREE.Vector3[] = []
   const rad: number[] = []
 
@@ -547,7 +555,7 @@ export function buildCollar(): THREE.BufferGeometry {
   }
 
   return buildTube(pts, (t) => rad[Math.min(rad.length - 1, Math.round(t * (rad.length - 1)))], {
-    radial: 12,
+    radial: 10,
     closed: true,
   })
 }
@@ -567,8 +575,8 @@ const tongueOff = spline([
 
 export function buildTongue(): THREE.BufferGeometry {
   return buildPaddedSheet(
-    56,
-    26,
+    44,
+    20,
     (u, v) => {
       const p = lerp(0.225, 0.775, u)
       const a = openAngle(Math.max(p, 0.27)) * 0.92
@@ -592,8 +600,8 @@ function toplineReaches(angle: number): number {
 /** Sculpted external heel clip whose top edge chases the collar. */
 export function buildHeelClip(): THREE.BufferGeometry {
   return buildPaddedSheet(
-    72,
-    26,
+    56,
+    20,
     (u, v) => {
       const theta = lerp(0.025 * Math.PI, 0.975 * Math.PI, u)
       const off = Math.abs(theta - HALF_PI)
@@ -609,8 +617,8 @@ export function buildHeelClip(): THREE.BufferGeometry {
 /** Toe bumper: wraps furthest back along the sides, shallow over the top. */
 export function buildToeCap(): THREE.BufferGeometry {
   return buildPaddedSheet(
-    64,
-    20,
+    48,
+    16,
     (u, v) => {
       const theta = lerp(0.05 * Math.PI, 0.95 * Math.PI, u)
       const pMin = 0.888 + 0.05 * Math.pow(Math.sin(theta), 1.4)
@@ -631,8 +639,8 @@ export function buildBars(): THREE.BufferGeometry {
     for (let k = 0; k < BAR_BASE.length; k++) {
       parts.push(
         buildPaddedSheet(
-          40,
-          10,
+          28,
+          8,
           (u, v) => {
             const { p, theta } = barPoint(k, u, v, side)
             return { p, theta, off: 0.008 }

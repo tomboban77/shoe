@@ -7,6 +7,7 @@ import {
   buildFootbed,
   buildHeelClip,
   buildLaces,
+  buildLining,
   buildMidsole,
   buildOutsole,
   buildPlate,
@@ -40,6 +41,7 @@ function makeParts() {
     midsole: buildMidsole(),
     plate: buildPlate(),
     upper: buildUpper(),
+    lining: buildLining(),
     collar: buildCollar(),
     tongue: buildTongue(),
     bars: buildBars(),
@@ -163,6 +165,13 @@ function makeMaterials() {
     side: THREE.DoubleSide,
   })
 
+  // Seen only through the collar, so it wants to go dark and stay dark.
+  const lining = new THREE.MeshStandardMaterial({
+    color: '#15161c',
+    roughness: 0.99,
+    metalness: 0,
+  })
+
   const tab = new THREE.MeshPhysicalMaterial({
     color: '#ff5a1f',
     roughness: 0.5,
@@ -177,6 +186,7 @@ function makeMaterials() {
 
   const all = {
     upper,
+    lining,
     collar,
     tongue,
     midsole,
@@ -289,7 +299,7 @@ export function Sneaker({ colorway, explode, onBakeProgress }: SneakerProps) {
       // the preloader animating at the same rate on any hardware.
       const t0 = performance.now()
       let step = bake.current.next()
-      while (!step.done && performance.now() - t0 < 9) step = bake.current.next()
+      while (!step.done && performance.now() - t0 < 12) step = bake.current.next()
 
       if (step.done) {
         bake.current = null
@@ -347,6 +357,7 @@ export function Sneaker({ colorway, explode, onBakeProgress }: SneakerProps) {
 
       <group ref={bodyRef}>
         <mesh geometry={parts.upper} material={mats.upper} castShadow receiveShadow />
+        <mesh geometry={parts.lining} material={mats.lining} />
         <mesh geometry={parts.footbed} material={mats.footbed} receiveShadow />
         <mesh geometry={parts.collar} material={mats.collar} castShadow receiveShadow />
         <mesh geometry={parts.bars} material={mats.bars} castShadow receiveShadow />

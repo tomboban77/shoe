@@ -11,7 +11,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * in the seam where the upper lands on the foam, behind the side bars, inside
  * the throat. Without it every part reads as a decal floating on the one below.
  *
- * Screen-space AO would need a post pass, which this canvas can't run (it is
+ * Screen-space AO would need a post pass this canvas can't run (it is
  * alpha-composited over the page so the shoe can crop a headline). Baking is
  * better anyway: the shoe never deforms, so the occlusion is correct for every
  * frame and costs nothing at runtime.
@@ -20,10 +20,25 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * the preloader with real progress instead of a fake timer.
  */
 
-const RAYS = 16
-const REACH = 0.15 // ~40 mm — beyond this, occlusion stops reading as contact
-const STRENGTH = 0.92
-const FLOOR = 0.22 // never fully black; there is always some bounce
+/** Eight rays alone would be visibly blotchy; the smoothing pass below is what
+    buys the low sample count, and it is far cheaper than more rays. */
+const RAYS = 8
+const REACH = 0.14 // ~37 mm. Past this, occlusion stops reading as contact.
+const STRENGTH = 0.95
+const FLOOR = 0.2 // never fully black; there is always some bounce
+const TIME_CAP = 4000 // hard ceiling — a slow machine gets partial AO, not a hang
+
+/** Interior and hairline parts: baking them costs real time and buys nothing.
+    A flat value is both cheaper and, for the lining, more accurate. */
+const CONSTANT: Record<string, number> = {
+  lining: 0.4,
+  footbed: 0.3,
+  stitching: 0.82,
+}
+
+/** Kept out of the occluder too — the lining hides inside the upper and the
+    stitching is thread. Neither casts occlusion anyone can see. */
+const NOT_OCCLUDERS = new Set(['lining', 'stitching'])
 
 /** Cosine-weighted hemisphere directions, spread by the golden angle. */
 function hemisphere(n: number) {
@@ -49,43 +64,47 @@ function positionOnly(geo: THREE.BufferGeometry) {
 /** Give every part a neutral attribute up front so shaders compile before the
     bake finishes — and so a failed bake degrades to "no AO", not to a crash. */
 export function seedAO(parts: Record<string, THREE.BufferGeometry>) {
-  for (const geo of Object.values(parts)) {
+  for (const [key, geo] of Object.entries(parts)) {
     if (geo.getAttribute('aAO')) continue
     const n = geo.getAttribute('position').count
-    geo.setAttribute('aAO', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1))
+    const fill = CONSTANT[key] ?? 1
+    geo.setAttribute('aAO', new THREE.BufferAttribute(new Float32Array(n).fill(fill), 1))
   }
 }
 
-/** Small slices; the caller loops until it has spent its frame budget, so the
-    bake self-tunes to the machine instead of assuming one. */
 export function* bakeAO(
   parts: Record<string, THREE.BufferGeometry>,
   budgetPerSlice = 140,
 ): Generator<number, void, unknown> {
-  const list = Object.values(parts)
+  const entries = Object.entries(parts)
+  const targets = entries.filter(([key]) => !(key in CONSTANT))
 
   let bvh: MeshBVH
   try {
-    const occluder = mergeGeometries(list.map(positionOnly), false)
-    if (!occluder) return
-    bvh = new MeshBVH(occluder)
+    const occluders = entries
+      .filter(([key]) => !NOT_OCCLUDERS.has(key))
+      .map(([, geo]) => positionOnly(geo))
+    const merged = mergeGeometries(occluders, false)
+    if (!merged) return
+    // Fatter leaves build markedly faster and barely cost anything on queries
+    // this short-ranged.
+    bvh = new MeshBVH(merged, { targetLeafSize: 16 })
   } catch {
-    return // seedAO already left everything at 1.0
+    return // seedAO already left everything at a sane value
   }
 
   const dirs = hemisphere(RAYS)
-  const total = list.reduce((n, g) => n + g.getAttribute('position').count, 0)
+  const total = targets.reduce((n, [, g]) => n + g.getAttribute('position').count, 0)
+  const started = performance.now()
   let done = 0
 
   const ray = new THREE.Ray()
-  const origin = new THREE.Vector3()
-  const dir = new THREE.Vector3()
   const nrm = new THREE.Vector3()
   const tanA = new THREE.Vector3()
   const tanB = new THREE.Vector3()
   const up = new THREE.Vector3()
 
-  for (const geo of list) {
+  for (const [, geo] of targets) {
     const pos = geo.getAttribute('position') as THREE.BufferAttribute
     const nor = geo.getAttribute('normal') as THREE.BufferAttribute
     const ao = geo.getAttribute('aAO') as THREE.BufferAttribute
@@ -95,14 +114,13 @@ export function* bakeAO(
     for (let i = 0; i < count; i++) {
       nrm.fromBufferAttribute(nor, i)
       if (!Number.isFinite(nrm.x) || nrm.lengthSq() < 1e-8) {
-        ao.setX(i, 1)
         done++
         continue
       }
       nrm.normalize()
 
       // Lift the origin off the surface, or every ray hits its own triangle.
-      origin.fromBufferAttribute(pos, i).addScaledVector(nrm, 0.0012)
+      ray.origin.fromBufferAttribute(pos, i).addScaledVector(nrm, 0.0012)
 
       up.set(0, 1, 0)
       if (Math.abs(nrm.y) > 0.94) up.set(1, 0, 0)
@@ -111,32 +129,77 @@ export function* bakeAO(
 
       let hits = 0
       for (const d of dirs) {
-        dir
+        ray.direction
           .copy(tanA)
           .multiplyScalar(d.x)
           .addScaledVector(nrm, d.y)
           .addScaledVector(tanB, d.z)
           .normalize()
 
-        ray.origin.copy(origin)
-        ray.direction.copy(dir)
-        const hit = bvh.raycastFirst(ray, THREE.DoubleSide)
-        // Distance-weighted: a wall 40 mm away shades far less than a crease.
-        if (hit && hit.distance < REACH) hits += 1 - hit.distance / REACH
+        // Bounding the ray is not an optimisation, it is the whole cost model:
+        // unbounded, every miss walks the entire tree looking for a closest hit
+        // that will be thrown away anyway.
+        const hit = bvh.raycastFirst(ray, THREE.DoubleSide, 0, REACH)
+        // Distance-weighted: a wall 37 mm off shades far less than a crease.
+        if (hit) hits += 1 - hit.distance / REACH
       }
 
-      const occlusion = (hits / RAYS) * STRENGTH
-      ao.setX(i, Math.max(FLOOR, 1 - occlusion))
+      ao.setX(i, Math.max(FLOOR, 1 - (hits / RAYS) * STRENGTH))
 
       done++
       if (--sliceLeft <= 0) {
+        if (performance.now() - started > TIME_CAP) {
+          ao.needsUpdate = true
+          return
+        }
         sliceLeft = budgetPerSlice
         yield done / total
       }
     }
 
+    smoothAO(geo, 2)
     ao.needsUpdate = true
     yield done / total
+  }
+}
+
+/**
+ * Average each vertex with its edge neighbours, twice.
+ *
+ * Low sample counts leave AO quantised into visible blotches. Smoothing over
+ * the existing index buffer costs a couple of linear passes and cleans that up
+ * completely — far cheaper than the extra rays it replaces.
+ */
+function smoothAO(geo: THREE.BufferGeometry, iterations: number) {
+  const ao = geo.getAttribute('aAO') as THREE.BufferAttribute
+  const index = geo.getIndex()
+  if (!index) return
+
+  const n = ao.count
+  const src = ao.array as Float32Array
+  const sum = new Float32Array(n)
+  const count = new Float32Array(n)
+  const idx = index.array
+
+  for (let pass = 0; pass < iterations; pass++) {
+    sum.fill(0)
+    count.fill(0)
+
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i]
+      const b = idx[i + 1]
+      const c = idx[i + 2]
+      sum[a] += src[b] + src[c]
+      sum[b] += src[a] + src[c]
+      sum[c] += src[a] + src[b]
+      count[a] += 2
+      count[b] += 2
+      count[c] += 2
+    }
+
+    for (let i = 0; i < n; i++) {
+      if (count[i] > 0) src[i] = (src[i] + sum[i] / count[i]) * 0.5
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 import { Eyebrow, Split } from '../lib/Split'
-import { HOTSPOTS } from '../three/Stage'
+import { HOTSPOTS } from '../data/hotspots'
 
 export function Anatomy({ active, progress }: { active: number; progress: number }) {
   return (

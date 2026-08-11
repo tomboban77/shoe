@@ -67,7 +67,17 @@ Direct light and reflections were never the problem. Four absences were:
   individual tilted stitches. Nothing says "moulded in one piece" like no stitching.
 
 The occlusion bake runs in chunks across frames and drives the preloader, so the percentage
-on screen is a real number rather than a timer.
+on screen is a real number rather than a timer. It costs ~1.7 s of CPU for ~41 k vertices.
+Three things keep it there, and the first is not optional:
+
+- **Bound the ray.** `raycastFirst(ray, side, 0, REACH)` — unbounded, every miss walks the
+  entire tree hunting a closest hit that gets discarded anyway. Leaving the `far` argument
+  off made the bake roughly twenty times slower.
+- **Eight rays plus a smoothing pass**, not twenty-four. Averaging each vertex with its edge
+  neighbours over the existing index buffer costs two linear passes and removes the blotching
+  that a low sample count leaves behind. Far cheaper than the rays it replaces.
+- **Skip what can't be seen.** The lining, footbed and stitching take flat values and stay out
+  of the occluder entirely.
 
 The midsole uses a patched `MeshPhysicalMaterial` mixing **three** colours by stack height.
 Two stops read as a flat wash; the third is what makes foam look cured rather than painted.

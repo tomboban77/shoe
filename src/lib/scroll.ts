@@ -22,11 +22,11 @@ export const REDUCED =
  */
 const SCENES: Record<string, Partial<Pose>> = {
   hero: { x: 0.3, y: -0.04, z: 0, rx: -0.03, ry: -0.62, rz: 0.09, scale: 1, spin: 0.05, glow: 0.9 },
-  manifesto: { x: -0.42, y: 0, z: 0, rx: 0.02, ry: -3.14, rz: 0, scale: 0.72, spin: 0.014, glow: 0.3 },
-  anatomy: { x: 0.08, y: 0.03, z: 0.3, rx: 0, ry: -0.35, rz: 0, scale: 0.78, spin: 0, glow: 0.45 },
-  studio: { x: 0.36, y: 0, z: 0, rx: -0.07, ry: -7.0, rz: 0.09, scale: 0.84, spin: 0.045, glow: 0.8 },
-  tech: { x: -0.4, y: 0.01, z: 0, rx: 0.55, ry: -8.7, rz: -0.14, scale: 0.7, spin: 0.1, glow: 0.4 },
-  craft: { x: -0.36, y: 0, z: 0, rx: 0.02, ry: -9.42, rz: 0, scale: 0.72, spin: 0.012, glow: 0 },
+  manifesto: { x: -0.42, y: 0, z: 0, rx: 0.02, ry: -3.14, rz: 0, scale: 0.68, spin: 0.014, glow: 0.3 },
+  anatomy: { x: 0.14, y: 0.03, z: 0.3, rx: 0, ry: -0.35, rz: 0, scale: 0.74, spin: 0, glow: 0.45 },
+  studio: { x: 0.38, y: 0, z: 0, rx: -0.07, ry: -7.0, rz: 0.09, scale: 0.72, spin: 0.045, glow: 0.8 },
+  tech: { x: -0.42, y: 0.01, z: 0, rx: 0.55, ry: -8.7, rz: -0.14, scale: 0.66, spin: 0.1, glow: 0.4 },
+  craft: { x: -0.42, y: 0, z: 0, rx: 0.02, ry: -9.42, rz: 0, scale: 0.68, spin: 0.012, glow: 0 },
   collection: { x: 0.58, y: 0.6, z: 0, rx: 0.22, ry: -11.0, rz: 0.28, scale: 0.4, spin: 0.32, glow: 0.3 },
   voices: { x: -0.58, y: -0.52, z: 0, rx: -0.22, ry: -13.4, rz: -0.24, scale: 0.38, spin: 0.24, glow: 0.3 },
   order: { x: 0, y: 0.4, z: 0.3, rx: 0.1, ry: -19.5, rz: 0.06, scale: 0.72, spin: 0.06, glow: 1 },

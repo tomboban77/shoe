@@ -38,12 +38,16 @@
   --maxw: 1620px;
 
   /**
-   * Reserved copy column. The shoe owns roughly the left half of the viewport
-   * in every text section, so copy is capped at a width that always clears it
-   * rather than being sized to look nice on one screen and colliding on the
-   * next. Every text block on the page reads from this one value.
+   * Reserved copy column, pinned opposite the shoe in every text section.
+   *
+   * The vw term has to be small enough that the column still clears the shoe on
+   * a narrow window — where the shoe is at its proportionally largest, because
+   * its fit is width-limited there. At 0.62 viewport widths and a section scale
+   * of 0.68, the shoe's far edge lands near 51%; the gutter plus 40vw starts the
+   * column at ~56%. Widen this past 40vw and the two collide on laptops while
+   * still looking fine on a big monitor.
    */
-  --col: min(720px, 46vw);
+  --col: min(660px, 40vw);
 
   color-scheme: dark;
 }
